@@ -32,17 +32,27 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && u.pathname === '/send-logs') {
       const mailer = getMailer();
       if (!mailer) { res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'smtp not configured' })); return; }
+      // ponytail: race the SMTP send against a 15s deadline so /send-logs
+      // never hangs the TV's tap-to-email action. If Gmail is unreachable
+      // (common when Railway's outbound IP is blocklisted) the user gets a
+      // fast "send failed — try Copy/Share" message instead of a freeze.
       try {
         const body = JSON.parse(await readBody(req) || '{}');
         const subject = String(body.subject || 'StreamedTV logs').slice(0, 200);
         const text = String(body.body || '');
         if (!text) { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'body empty' })); return; }
-        await mailer.sendMail({ from: process.env.SMTP_USER, to: EMAIL_TO, subject, text });
+        const sendPromise = mailer.sendMail({ from: process.env.SMTP_USER, to: EMAIL_TO, subject, text });
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('smtp timeout (15s) — Gmail may be unreachable from Railway. Use Copy/Share instead.')), 15_000)
+        );
+        await Promise.race([sendPromise, timeoutPromise]);
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, bytes: text.length }));
       } catch (e) {
         const isAuth = /535|Invalid login|BadCredentials|EAUTH/i.test(e.message || '');
-        const hint = isAuth ? 'Gmail auth failed. Make sure 2FA is ON and you used an App Password (16 chars).' : 'SMTP send failed.';
+        const hint = isAuth
+          ? 'Gmail auth failed. Make sure 2FA is ON and you used an App Password (16 chars).'
+          : 'SMTP send failed. Tap Copy/Share and email the logs yourself.';
         res.writeHead(isAuth ? 401 : 500, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: e.message, hint }));
       }

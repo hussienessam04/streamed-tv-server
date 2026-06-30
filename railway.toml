@@ -1,0 +1,9 @@
+# Railway auto-detects Dockerfile projects. No config needed beyond this file.
+
+# ponytail: Railway reads the Dockerfile and runs `docker build` then
+# `docker run` with the resulting image. The image already binds on
+# PORT 8080 (which Railway sets to $PORT at runtime).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"

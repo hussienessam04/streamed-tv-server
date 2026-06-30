@@ -1,0 +1,5 @@
+node_modules/
+.env
+.env.local
+*.log
+.streamed-tv-server.zip

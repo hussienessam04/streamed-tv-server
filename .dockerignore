@@ -1,0 +1,8 @@
+.git
+.github
+node_modules
+.streamed-tv-server.zip
+*.log
+.env*
+!/.env.example
+README.md
